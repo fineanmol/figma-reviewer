@@ -156,11 +156,13 @@ function clearFetchError() {
 function parseFigmaUrl(url) {
   try {
     const u = new URL(url.trim());
-    // Supports /file/ and /design/ paths
-    const pathMatch = u.pathname.match(/\/(file|design)\/([a-zA-Z0-9_-]+)/);
+    if (!/(^|\.)figma\.com$/.test(u.hostname)) return null;
+    // Supports /file/, /design/, /proto/ and /board/ paths, including branches:
+    // /design/<fileKey>/branch/<branchKey>/… → the branch key is the file to read
+    const pathMatch = u.pathname.match(/\/(?:file|design|proto|board)\/([a-zA-Z0-9]+)(?:\/branch\/([a-zA-Z0-9]+))?/);
     if (!pathMatch) return null;
 
-    const fileKey = pathMatch[2];
+    const fileKey = pathMatch[2] || pathMatch[1];
     let nodeId = u.searchParams.get('node-id');
     if (!nodeId) return null;
 
@@ -216,7 +218,7 @@ async function figmaFetch(path, { retries = 2, timeoutMs = 20000 } = {}) {
         `Tip: already-fetched nodes are cached — switch to them in Saved Nodes instead of re-fetching.`
       );
     }
-    if (resp.status === 403) throw new Error('Access denied — check your token has read access to this file.');
+    if (resp.status === 403) throw new Error('Access denied — check your token has the file_content:read scope and access to this file.');
     if (resp.status === 404) throw new Error('File or node not found. Make sure the URL includes the correct node-id.');
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
@@ -242,7 +244,7 @@ async function verifyToken(token) {
     clearTimeout(timer);
   }
   if (resp.status === 429) throw new Error('Figma rate limit reached. Wait a minute and try again.');
-  if (!resp.ok) throw new Error('Token is invalid or expired.');
+  if (!resp.ok) throw new Error('Token is invalid, expired, or missing the current_user:read scope.');
   return resp.json();
 }
 
@@ -1263,7 +1265,7 @@ async function handleSaveToken() {
     const user = await verifyToken(token);
     state.token = token;
     state.user  = user;
-    await chrome.storage.local.set({ figmaToken: token, figmaUser: { name: user.name, email: user.email } });
+    await chrome.storage.local.set({ figmaToken: token, figmaUser: { name: user.name } });
     el.userName.textContent = user.name || 'Connected';
     showScreen('main');
     // Restore any previously saved nodes for this session.
@@ -1501,7 +1503,9 @@ el.updateTokenBtn.addEventListener('click', async () => {
 });
 
 el.toleranceInput.addEventListener('change', () => {
-  state.tolerance = Math.max(0, parseInt(el.toleranceInput.value, 10) || 1);
+  const parsedTol = parseInt(el.toleranceInput.value, 10);
+  state.tolerance = Number.isNaN(parsedTol) ? 1 : Math.min(10, Math.max(0, parsedTol));
+  el.toleranceInput.value = state.tolerance;
   chrome.storage.local.set({ reviewTolerance: state.tolerance });
   // Re-COMPUTE the last diff (not just re-render) so status reclassifies.
   // If the last diff was a recursive/tree scan, re-run that; else single.

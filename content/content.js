@@ -26,32 +26,43 @@ if (window.__FDR_INJECTED__) {
    * and builds a value → token-name reverse map.
    * Works dynamically with any PrimeVue theme configuration.
    */
-  function buildTokenMap() {
-    const map = {}; // CSS value string → [token names]
+  function normaliseTokenValue(raw) {
+    const v = raw.trim().toLowerCase();
+    // Expand #abc → #aabbcc so colour lookups match the panel's hex output
+    const short = v.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/);
+    return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : v;
+  }
 
+  function collectTokens(rules, map) {
+    for (const rule of rules) {
+      // Recurse into @layer / @media / @supports blocks (PrimeVue 4 uses @layer)
+      if (rule.cssRules && rule.type !== CSSRule.STYLE_RULE) {
+        collectTokens(rule.cssRules, map);
+        continue;
+      }
+      if (rule.type !== CSSRule.STYLE_RULE || !rule.selectorText?.includes(':root')) continue;
+
+      for (let i = 0; i < rule.style.length; i++) {
+        const prop = rule.style[i];
+        if (!prop.startsWith('--p-')) continue;
+
+        const raw = rule.style.getPropertyValue(prop).trim();
+        if (!raw || raw.startsWith('var(')) continue;
+
+        const key = normaliseTokenValue(raw);
+        if (!map[key]) map[key] = [];
+        if (!map[key].includes(prop)) map[key].push(prop);
+      }
+    }
+  }
+
+  function buildTokenMap() {
+    const map = {}; // normalised CSS value → [token names]
     for (const sheet of document.styleSheets) {
       let rules;
       try { rules = sheet.cssRules; } catch { continue; } // cross-origin
-
-      for (const rule of rules) {
-        if (
-          rule.type !== CSSRule.STYLE_RULE ||
-          !rule.selectorText?.includes(':root')
-        ) continue;
-
-        for (let i = 0; i < rule.style.length; i++) {
-          const prop = rule.style[i];
-          if (!prop.startsWith('--p-')) continue;
-
-          const raw = rule.style.getPropertyValue(prop).trim();
-          if (!raw || raw.startsWith('var(')) continue;
-
-          if (!map[raw]) map[raw] = [];
-          if (!map[raw].includes(prop)) map[raw].push(prop);
-        }
-      }
+      if (rules) collectTokens(rules, map);
     }
-
     return map;
   }
 

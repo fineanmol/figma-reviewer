@@ -33,7 +33,7 @@ and click **Add to Chrome**. _(Store listing pending publication.)_
 
 1. Go to **Figma → Settings → Personal access tokens**
 2. Click **Generate new token**, give it a name, and copy it
-3. Set the scope to **File content: Read-only** — that's all the extension needs
+3. Give it two read-only scopes: **File content** (`file_content:read`) and **Current user** (`current_user:read`, used to verify the token). Nothing else is needed
 
 Your token is stored locally in your browser and sent only to `api.figma.com`.
 See [PRIVACY.md](PRIVACY.md).
